@@ -1,4 +1,3 @@
-use crate::utils;
 use log::{debug, warn};
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -1481,45 +1480,10 @@ fn linux_self_update_possible(kind: Option<BundleKind>, has_tool: impl Fn(&str) 
     }
 }
 
-#[cfg(target_os = "linux")]
-fn self_update_possible() -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    use tauri::utils::config::BundleType;
-    use tauri::utils::platform::bundle_type;
-
-    let kind = bundle_type().map(|b| match b {
-        BundleType::AppImage => BundleKind::AppImage,
-        BundleType::Deb => BundleKind::Deb,
-        BundleType::Rpm => BundleKind::Rpm,
-        _ => BundleKind::Other,
-    });
-    let has_tool = |name: &str| {
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        std::env::split_paths(&path)
-            .chain(["/usr/bin", "/bin", "/usr/sbin", "/sbin"].map(std::path::PathBuf::from))
-            .any(|dir| {
-                std::fs::metadata(dir.join(name))
-                    .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-                    .unwrap_or(false)
-            })
-    };
-    linux_self_update_possible(kind, has_tool)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn self_update_possible() -> bool {
-    true
-}
-
-/// Update checks are forced off (without touching the persisted setting) when
-/// `HANDY_DISABLE_UPDATER` is set — e.g. by the Nix package, since self-update
-/// can't work against an immutable /nix/store install — or when this build
-/// cannot install its own update (see `linux_self_update_possible`).
+/// Update checks are permanently disabled for this custom local TinyASR build
+/// so upstream releases cannot overwrite it.
 pub fn update_checks_forced_disabled() -> bool {
-    use std::sync::OnceLock;
-    static IS_UPDATER_DISABLED: OnceLock<bool> = OnceLock::new();
-    *IS_UPDATER_DISABLED
-        .get_or_init(|| utils::env_flag_enabled("HANDY_DISABLE_UPDATER") || !self_update_possible())
+    true
 }
 
 /// Effective updater state: the user's stored preference, overridden to `false`
@@ -2216,5 +2180,15 @@ mod tests {
         ));
         assert!(!linux_self_update_possible(Some(BundleKind::Other), all));
         assert!(!linux_self_update_possible(None, all));
+    }
+
+    #[test]
+    fn custom_build_disables_update_checks() {
+        assert!(update_checks_forced_disabled());
+        let settings = AppSettings {
+            update_checks_enabled: true,
+            ..Default::default()
+        };
+        assert!(!update_checks_effectively_enabled(&settings));
     }
 }
